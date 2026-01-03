@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IndexedDB Library App</title>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --accent-color: #3498db;
+            --bg-color: #f4f7f6;
+            --text-color: #333;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            justify-content: center;
+            padding: 20px;
+            margin: 0;
+        }
+
+        .container {
+            background: white;
+            width: 100%;
+            max-width: 800px;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            text-align: center;
+            color: var(--primary-color);
+            margin-bottom: 20px;
+        }
+
+        /* Form Styling */
+        form {
+            display: grid;
+            grid-gap: 15px;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 2px solid #eee;
+        }
+
+        input {
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+
+        input:focus {
+            outline: none;
+            border-color: var(--accent-color);
+        }
+
+        button#add-btn {
+            background-color: var(--primary-color);
+            color: white;
+            padding: 12px;
+            border: none;
+            border-radius: 4px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        button#add-btn:hover {
+            background-color: #1a252f;
+        }
+
+        /* Table Styling */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+
+        thead {
+            background-color: var(--accent-color);
+            color: white;
+        }
+
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+
+        tr:hover {
+            background-color: #f1f1f1;
+        }
+
+        .delete-btn {
+            background-color: #e74c3c;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .delete-btn:hover {
+            background-color: #c0392b;
+        }
+
+        .empty-msg {
+            text-align: center;
+            color: #777;
+            font-style: italic;
+            padding: 20px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📚 My Library</h1>
+    
+    <form id="book-form">
+        <input type="text" id="title" placeholder="Book Title" required>
+        <input type="text" id="author" placeholder="Author Name" required>
+        <input type="text" id="isbn" placeholder="ISBN #" required>
+        <button type="submit" id="add-btn">Add Book</button>
+    </form>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Title</th>
+                <th>Author</th>
+                <th>ISBN</th>
+                <th>Action</th>
+            </tr>
+        </thead>
+        <tbody id="book-list">
+            </tbody>
+    </table>
+    <div id="empty-msg" class="empty-msg">No books in library yet.</div>
+</div>
+
+<script>
+    // --- Configuration ---
+    const DB_NAME = 'LibraryAppDB';
+    const DB_VERSION = 1;
+    const STORE_NAME = 'books';
+    let db;
+
+    // --- DOM Elements ---
+    const form = document.getElementById('book-form');
+    const tableBody = document.getElementById('book-list');
+    const emptyMsg = document.getElementById('empty-msg');
+
+    // --- 1. Initialize IndexedDB ---
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+    // Triggered if the DB version changes or is created for the first time
+    request.onupgradeneeded = (event) => {
+        db = event.target.result;
+        // Create an object store with an auto-incrementing ID
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+            db.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+        }
+    };
+
+    request.onsuccess = (event) => {
+        db = event.target.result;
+        console.log("Database opened successfully");
+        displayBooks(); // Load books on startup
+    };
+
+    request.onerror = (event) => {
+        console.error("Database error:", event.target.errorCode);
+    };
+
+    // --- 2. Add Book Function ---
+    form.addEventListener('submit', (e) => {
+        e.preventDefault();
+
+        const newBook = {
+            title: document.getElementById('title').value,
+            author: document.getElementById('author').value,
+            isbn: document.getElementById('isbn').value
+        };
+
+        const transaction = db.transaction([STORE_NAME], 'readwrite');
+        const store = transaction.objectStore(STORE_NAME);
+        
+        const addRequest = store.add(newBook);
+
+        addRequest.onsuccess = () => {
+            form.reset(); // Clear inputs
+            displayBooks(); // Refresh list
+        };
+
+        transaction.oncomplete = () => {
+            console.log("Transaction completed: Book added.");
+        };
+
+        transaction.onerror = (event) => {
+            console.error("Transaction failed", event);
+        };
+    });
+
+    // --- 3. Display Books Function ---
+    function displayBooks() {
+        // Clear current table view
+        while (tableBody.firstChild) {
+            tableBody.removeChild(tableBody.firstChild);
+        }
+
+        const objectStore = db.transaction(STORE_NAME).objectStore(STORE_NAME);
+        let hasBooks = false;
+
+        // Open a cursor to iterate through all items
+        objectStore.openCursor().onsuccess = (event) => {
+            const cursor = event.target.result;
+
+            if (cursor) {
+                hasBooks = true;
+                const { id, title, author, isbn } = cursor.value;
+                
+                // Create table row
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${title}</td>
+                    <td>${author}</td>
+                    <td>${isbn}</td>
+                    <td><button class="delete-btn" onclick="deleteBook(${id})">Delete</button></td>
+                `;
+                tableBody.appendChild(row);
+
+                cursor.continue(); // Move to next item
+            } else {
+                // No more items
+                if (hasBooks) {
+                    emptyMsg.style.display = 'none';
+                } else {
+                    emptyMsg.style.display = 'block';
+                }
+            }
+        };
+    }
+
+    // --- 4. Delete Book Function ---
+    // Defined globally so the HTML onclick attribute can find it
+    window.deleteBook = (id) => {
+        const transaction = db.transaction([STORE_NAME], 'readwrite');
+        const store = transaction.objectStore(STORE_NAME);
+        
+        store.delete(id);
+
+        transaction.oncomplete = () => {
+            console.log(`Book with ID ${id} deleted.`);
+            displayBooks();
+        };
+    };
+
+</script>
+
+</body>
+</html>
